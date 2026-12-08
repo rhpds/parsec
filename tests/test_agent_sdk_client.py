@@ -14,6 +14,7 @@ import sys
 import types
 from dataclasses import dataclass, field
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 
@@ -293,6 +294,23 @@ async def test_complete_captures_model_from_assistant_even_when_result_has_none(
     result = await client.complete(prompt="hi")
     assert result.model == "claude-opus-4-7"
     assert result.session_id == "sess-42"
+
+
+async def test_complete_records_total_only_on_existing_agent_span(fake_sdk):
+    fake_sdk.stream = [_ResultMessage(total_cost_usd=0.05)]
+    client = AgentSdkClient(
+        AgentSdkConfig(model="fixture", backend_env={"CLAUDE_CODE_USE_BEDROCK": "1"})
+    )
+    span = Mock()
+    result = await client.complete(prompt="hello", trace_span=span)
+    assert result.usage.total_cost_usd == 0.05
+    span.set_attributes.assert_called_once_with(
+        {
+            "mlflow.llm.model": "unattributed",
+            "mlflow.llm.provider": "bedrock",
+            "mlflow.llm.cost": {"total_cost": 0.05},
+        }
+    )
 
 
 async def test_complete_pairs_tool_use_with_tool_result(fake_sdk):

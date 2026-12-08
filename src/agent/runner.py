@@ -175,7 +175,9 @@ class AgentRunner:
         try:
             try:
                 sdk_client = AgentSdkClient.from_config(self._config)
-                result = await sdk_client.complete(prompt=prompt, system=system, **profile)
+                result = await sdk_client.complete(
+                    prompt=prompt, system=system, trace_span=span, **profile
+                )
             except AgentSdkUnavailableError as exc:
                 logger.warning("SDK runtime requested but unavailable: %s", exc)
                 _mark_sdk_unavailable(metrics)

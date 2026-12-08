@@ -1,6 +1,6 @@
 """Additional coverage tests for src/agent/orchestrator.py.
 
-Covers _record_usage, _yield_output_events, _record_llm_span,
+Covers _record_usage, _yield_output_events, set_llm_span_outputs,
 _parse_alert_response_blocks, _process_alert_round_tools,
 _estimate_tokens, _save_report, _flush_collector, _trim_history (full),
 _serialize_messages, _dispatch_tool_blocks, and _dump_api_request.
@@ -18,13 +18,13 @@ from src.agent.orchestrator import (
     _estimate_tokens,
     _parse_alert_response_blocks,
     _process_alert_round_tools,
-    _record_llm_span,
     _record_usage,
     _save_report,
     _serialize_messages,
     _trim_history,
     _yield_output_events,
 )
+from src.metrics.tracing import set_llm_span_outputs
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -171,7 +171,7 @@ class TestYieldOutputEvents:
 
 
 # ===================================================================
-# _record_llm_span
+# set_llm_span_outputs
 # ===================================================================
 
 
@@ -186,11 +186,12 @@ class TestRecordLlmSpan:
             model="claude-sonnet-4-20250514",
             usage=SimpleNamespace(input_tokens=500, output_tokens=200),
         )
-        _record_llm_span(
+        set_llm_span_outputs(
             span,
             round_num=0,
             response=response,
             default_model="fallback-model",
+            provider="anthropic",
             response_text="Hello world",
             tool_use_names=["query_aws_costs"],
         )
@@ -205,11 +206,12 @@ class TestRecordLlmSpan:
             set_attributes=MagicMock(),
         )
         response = SimpleNamespace()  # no model or usage
-        _record_llm_span(
+        set_llm_span_outputs(
             span,
             round_num=1,
             response=response,
             default_model="fallback-model",
+            provider="anthropic",
             response_text="text",
             tool_use_names=[],
         )

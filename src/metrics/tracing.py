@@ -50,13 +50,18 @@ def _safe_serializable(d: dict) -> dict:
 def set_llm_span_outputs(
     span: Any,
     round_num: int,
-    model: str,
-    input_tokens: int,
-    output_tokens: int,
+    response: Any,
+    default_model: str,
     response_text: str = "",
     tool_use_names: list[str] | None = None,
+    *,
+    provider: str,
 ) -> None:
     """Set standardized inputs/outputs/attributes on an LLM span."""
+    model = getattr(response, "model", None) or default_model
+    usage = getattr(response, "usage", None)
+    input_tokens = getattr(usage, "input_tokens", 0) or 0
+    output_tokens = getattr(usage, "output_tokens", 0) or 0
     tool_names = tool_use_names or []
     span.set_inputs({"round": round_num, "model": model})
     span.set_outputs(
@@ -67,13 +72,27 @@ def set_llm_span_outputs(
             "output_tokens": output_tokens,
         }
     )
-    span.set_attributes(
-        {
-            "model": model,
-            "input_tokens": input_tokens,
+    attributes: dict[str, Any] = {
+        "model": model,
+        "input_tokens": input_tokens,
+        "output_tokens": output_tokens,
+        "mlflow.llm.model": model,
+        "mlflow.llm.provider": provider,
+    }
+    if usage is not None:
+        # Anthropic reports uncached input separately. MLflow prices cached tokens
+        # as subsets of input_tokens, and computes span cost at ingestion.
+        cache_read = getattr(usage, "cache_read_input_tokens", 0) or 0
+        cache_write = getattr(usage, "cache_creation_input_tokens", 0) or 0
+        prompt_tokens = input_tokens + cache_read + cache_write
+        attributes["mlflow.chat.tokenUsage"] = {
+            "input_tokens": prompt_tokens,
             "output_tokens": output_tokens,
+            "total_tokens": prompt_tokens + output_tokens,
+            "cache_read_input_tokens": cache_read,
+            "cache_creation_input_tokens": cache_write,
         }
-    )
+    span.set_attributes(attributes)
 
 
 def set_tool_span_outputs(
@@ -137,8 +156,5 @@ def set_root_span_outputs(
             "agent_type": agent_type,
             "routing_method": routing_method,
             "model": model,
-            "gen_ai.usage.input_tokens": total_input_tokens,
-            "gen_ai.usage.output_tokens": total_output_tokens,
-            "gen_ai.usage.total_tokens": total_input_tokens + total_output_tokens,
         }
     )

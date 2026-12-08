@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from src.llm.config_section import section
-from src.llm.sdk_tracing import build_tracing_env
+from src.llm.sdk_tracing import build_tracing_env, record_sdk_span_cost, sdk_model_provider
 from src.llm.types import SdkResult, SdkUsage
 
 logger = logging.getLogger(__name__)
@@ -461,6 +461,7 @@ class AgentSdkClient:
         allowed_tools: list[str] | None = None,
         mcp_servers: dict[str, Any] | None = None,
         max_turns: int | None = None,
+        trace_span: Any = None,
         timeout: (
             float | None
         ) = None,  # NOSONAR — config parameter, not an httpx call; used with asyncio.timeout() below
@@ -476,6 +477,7 @@ class AgentSdkClient:
             allowed_tools: Tool name whitelist passed to ``ClaudeAgentOptions``.
             mcp_servers: MCP server config dict, passed through.
             max_turns: Override the per-call turn cap (defaults to config).
+            trace_span: Active Parsec SDK agent span to receive the reported model costs.
             timeout: Per-call wall-clock ceiling in seconds. Falls back to the
                 configured ``agent.sdk.timeout`` (default 300) when ``None``.
                 On expiry the query is cancelled and the result is marked an
@@ -495,6 +497,7 @@ class AgentSdkClient:
             max_turns=max_turns,
         )
 
+        result_message = None
         state = _new_ingest_state()
         effective_timeout = timeout if timeout is not None else self._cfg.timeout
 
@@ -506,6 +509,7 @@ class AgentSdkClient:
                     elif isinstance(message, sdk.UserMessage):
                         _ingest_user(sdk, message, state)
                     elif isinstance(message, sdk.ResultMessage):
+                        result_message = message
                         _ingest_result(message, state)
         except TimeoutError:
             logger.warning("Claude Agent SDK query timed out (limit=%ss)", effective_timeout)
@@ -519,6 +523,15 @@ class AgentSdkClient:
             logger.exception("Claude Agent SDK query failed")
             state["is_error"] = True
             state["error_message"] = f"{type(e).__name__}: {e}"
+
+        if trace_span is not None and result_message is not None:
+            try:
+                provider = sdk_model_provider(
+                    options.env, self._cfg.backend_env.get("ANTHROPIC_BASE_URL")
+                )
+                record_sdk_span_cost(trace_span, provider, result_message)
+            except Exception:
+                logger.warning("Failed to record SDK span cost", exc_info=True)
 
         return SdkResult(
             text="".join(state["text_parts"]),

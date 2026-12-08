@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 import pytest
 
 from src.llm import AgentSdkClient
-from src.llm.sdk_tracing import build_tracing_env, enable_sdk_tracing
+from src.llm.sdk_tracing import build_tracing_env, enable_sdk_tracing, record_sdk_span_cost
 
 # ------------------------------------------------------------- build_tracing_env
 
@@ -93,3 +94,30 @@ def test_autologging_is_only_enabled_for_full_sdk_runtime(runtime, orchestrator,
     with patch("mlflow.anthropic.autolog") as autolog:
         enable_sdk_tracing(config)
         assert autolog.call_count == calls
+
+
+@pytest.mark.parametrize(
+    ("total", "breakdown", "expected"),
+    [
+        (0.04, {"model-a": {"costUSD": 0.04}}, ("model-a", 0.04)),
+        (0.04, None, ("unattributed", 0.04)),
+        (0.04, {"model-a": {"costUSD": 0.03}}, ("unattributed", 0.04)),
+        (0.0, None, ("unattributed", 0.0)),
+        (None, None, None),
+    ],
+)
+def test_sdk_cost_uses_reported_amount(total, breakdown, expected):
+    span = Mock()
+    result = SimpleNamespace(total_cost_usd=total, model_usage=breakdown)
+    record_sdk_span_cost(span, "vertex_ai", result)
+    if expected is None:
+        span.set_attributes.assert_not_called()
+    else:
+        model, cost = expected
+        span.set_attributes.assert_called_once_with(
+            {
+                "mlflow.llm.model": model,
+                "mlflow.llm.provider": "vertex_ai",
+                "mlflow.llm.cost": {"total_cost": cost},
+            }
+        )
