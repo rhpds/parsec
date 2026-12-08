@@ -418,16 +418,23 @@ async def run_agent_via_sdk(
 
     token = sse_sink.set(translator.push)
     try:
-        from claude_agent_sdk import ClaudeSDKClient
+        from claude_agent_sdk import ClaudeSDKClient, ResultMessage
 
-        async with ClaudeSDKClient(options) as client:
-            await client.query(prompt)
-            async for message in client.receive_response():
-                for event in translator.translate(message):
-                    yield event
-                # Drain anything the bridge queued while that message was handled.
-                for event in translator.drain():
-                    yield event
+        from src.llm.sdk_tracing import sdk_cost_context, sdk_model_provider
+
+        provider = sdk_model_provider(
+            options.env, _section_get(cfg, "anthropic").get("litellm_base_url")
+        )
+        with sdk_cost_context(provider) as turn:
+            async with ClaudeSDKClient(options) as client:
+                await client.query(prompt)
+                async for message in client.receive_response():
+                    if isinstance(message, ResultMessage):
+                        turn.result = message
+                    for event in translator.translate(message):
+                        yield event
+                    for event in translator.drain():
+                        yield event
     except Exception as e:
         logger.exception("SDK orchestrator failed")
         yield sse_error(str(e))

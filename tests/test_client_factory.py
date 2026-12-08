@@ -37,6 +37,24 @@ def _make_cfg(anthropic_dict: dict, gcp_dict: dict | None = None, aws_dict: dict
     return cfg
 
 
+@pytest.mark.parametrize(
+    ("base_url", "provider"),
+    [
+        ("https://api.anthropic.com", "anthropic"),
+        ("https://litellm.example/", "litellm"),
+        ("https://custom.example/", "anthropic-compatible"),
+    ],
+)
+def test_model_provider_uses_the_actual_client_route(base_url, provider):
+    import anthropic
+
+    from src.agent.client_factory import model_provider
+
+    cfg = _make_cfg({"litellm_base_url": "https://litellm.example"})
+    with anthropic.Anthropic(api_key="fixture", base_url=base_url) as client:
+        assert model_provider(client, cfg) == provider
+
+
 class TestResolveModel:
     """Test model resolution with overrides and backward compatibility."""
 

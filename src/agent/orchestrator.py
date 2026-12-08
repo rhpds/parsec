@@ -21,6 +21,7 @@ import mlflow
 
 from src.agent.client_factory import (
     build_client,
+    model_provider,
     resolve_max_tokens,
     resolve_model,
     strip_thinking_tokens,
@@ -995,26 +996,6 @@ def _parse_response_blocks(
     return text_parts, tool_use_blocks
 
 
-def _record_llm_span(
-    llm_span,
-    round_num: int,
-    response,
-    default_model: str,
-    response_text: str,
-    tool_use_names: list[str],
-) -> None:
-    """Record LLM span outputs with safe attribute access on the response."""
-    set_llm_span_outputs(
-        llm_span,
-        round_num=round_num,
-        model=response.model if hasattr(response, "model") else default_model,
-        input_tokens=response.usage.input_tokens if hasattr(response, "usage") else 0,
-        output_tokens=response.usage.output_tokens if hasattr(response, "usage") else 0,
-        response_text=response_text,
-        tool_use_names=tool_use_names,
-    )
-
-
 def _record_usage(collector: MetricsCollector, response, model: str) -> None:
     """Record token usage and model info from an API response."""
     if not hasattr(response, "usage"):
@@ -1241,6 +1222,7 @@ async def run_agent(
 
             try:
 
+                @mlflow.tracing.context(enabled=False)
                 def _call_api() -> anthropic.types.Message:
                     return client.messages.create(
                         model=model,
@@ -1264,13 +1246,14 @@ async def run_agent(
                     _record_usage(collector, response, model)
 
                     response_text_parts, tool_use_blocks = _parse_response_blocks(response.content)
-                    _record_llm_span(
+                    set_llm_span_outputs(
                         llm_span,
                         _round,
                         response,
                         model,
                         "\n".join(response_text_parts),
                         [b.name for b in tool_use_blocks],
+                        provider=model_provider(client, cfg),
                     )
 
                 # Yield text outside the LLM span
@@ -1558,6 +1541,7 @@ async def run_alert_investigation(
 
             try:
 
+                @mlflow.tracing.context(enabled=False)
                 def _call_api() -> anthropic.types.Message:
                     return client.messages.create(
                         model=model,
@@ -1576,13 +1560,14 @@ async def run_alert_investigation(
                     response_text_parts, tool_use_blocks = _parse_alert_response_blocks(
                         response.content, investigation_log
                     )
-                    _record_llm_span(
+                    set_llm_span_outputs(
                         llm_span,
                         _round,
                         response,
                         model,
                         "\n".join(response_text_parts),
                         [b.name for b in tool_use_blocks],
+                        provider=model_provider(client, cfg),
                     )
 
             except anthropic.APIError as e:

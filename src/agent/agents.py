@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any
 import anthropic
 import mlflow
 
-from src.agent.client_factory import strip_thinking_tokens
+from src.agent.client_factory import model_provider, strip_thinking_tokens
 
 if TYPE_CHECKING:
     from anthropic import AnthropicBedrock, AnthropicVertex
@@ -660,6 +660,7 @@ async def run_sub_agent(  # noqa: C901
 
         try:
 
+            @mlflow.tracing.context(enabled=False)
             def _call_api() -> anthropic.types.Message:
                 return _client.messages.create(
                     model=model,
@@ -687,11 +688,9 @@ async def run_sub_agent(  # noqa: C901
                 set_llm_span_outputs(
                     llm_span,
                     round_num=_round,
-                    model=response.model if hasattr(response, "model") else model,
-                    input_tokens=(response.usage.input_tokens if hasattr(response, "usage") else 0),
-                    output_tokens=(
-                        response.usage.output_tokens if hasattr(response, "usage") else 0
-                    ),
+                    response=response,
+                    default_model=model,
+                    provider=model_provider(_client, cfg),
                     response_text="\n".join(response_text_parts),
                     tool_use_names=tool_names,
                 )
@@ -924,6 +923,7 @@ async def run_sub_agent_streaming(  # noqa: C901
 
             try:
 
+                @mlflow.tracing.context(enabled=False)
                 def _call_api() -> anthropic.types.Message:
                     return _client.messages.create(
                         model=model,
@@ -970,13 +970,9 @@ async def run_sub_agent_streaming(  # noqa: C901
                     set_llm_span_outputs(
                         llm_span,
                         round_num=_round,
-                        model=response.model if hasattr(response, "model") else model,
-                        input_tokens=(
-                            response.usage.input_tokens if hasattr(response, "usage") else 0
-                        ),
-                        output_tokens=(
-                            response.usage.output_tokens if hasattr(response, "usage") else 0
-                        ),
+                        response=response,
+                        default_model=model,
+                        provider=model_provider(_client, cfg),
                         response_text="\n".join(response_text_parts),
                         tool_use_names=tool_names,
                     )

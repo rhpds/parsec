@@ -182,6 +182,19 @@ def _build_from_resolved(resolved: dict, component: str, *, sync: bool):
     return builder(resolved, component, sync)
 
 
+def model_provider(client, cfg) -> str:
+    """Identify the backend that handled the request, including inherited sub-agent clients."""
+    if isinstance(client, anthropic.AnthropicVertex):
+        return "vertex_ai"
+    if isinstance(client, anthropic.AnthropicBedrock):
+        return "bedrock"
+    base_url = str(getattr(client, "base_url", "")).rstrip("/")
+    if base_url == "https://api.anthropic.com":
+        return "anthropic"
+    proxy_url = cfg.anthropic.get("litellm_base_url")
+    return "litellm" if proxy_url and base_url == proxy_url.rstrip("/") else "anthropic-compatible"
+
+
 def strip_thinking_tokens(text: str) -> str:
     """Strip <think>...</think> blocks emitted by open-source models."""
     if not text or "<think>" not in text:
